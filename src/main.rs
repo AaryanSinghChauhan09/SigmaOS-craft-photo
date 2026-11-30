@@ -10,7 +10,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::{exit, Command};
 
-const CANDIDATES: &[&str] = &["darktable","rawtherapee","gimp"];
+const CANDIDATES: &[&str] = &["darktable", "rawtherapee", "gimp"];
 
 #[derive(Parser)]
 #[command(name = "sigmaos-craft-photo", about = "Craft photography for SigmaOS")]
@@ -60,7 +60,10 @@ fn main() {
         Commands::Status => match pick(None) {
             Some(p) => println!("sigmaos-craft-photo: ready — using {}", p.display()),
             None => {
-                eprintln!("sigmaos-craft-photo: no backing application found; install one of: {}", CANDIDATES.join(", "));
+                eprintln!(
+                    "sigmaos-craft-photo: no backing application found; install one of: {}",
+                    CANDIDATES.join(", ")
+                );
                 exit(1);
             }
         },
