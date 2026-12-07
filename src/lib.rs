@@ -1,98 +1,77 @@
 #![forbid(unsafe_code)]
-//! Craft raster photo retouching studio for SigmaOS
+//! Craft photo pixel buffer and non-destructive adjustment engine for SigmaOS.
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[derive(Debug, Error)]
-pub enum ComponentError {
-    #[error("entry not found: {0}")]
-    NotFound(String),
-    #[error("invalid configuration: {0}")]
-    InvalidConfig(String),
-    #[error("duplicate entry: {0}")]
-    AlreadyExists(String),
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum PhotoError {
+    #[error("invalid image dimensions: {0}x{1}")]
+    InvalidDimensions(u32, u32),
+    #[error("crop rectangle out of bounds")]
+    CropOutOfBounds,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub enum EntryStatus {
-    Ready,
-    Running,
-    Stopped,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rgba {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ComponentEntry {
-    pub id: String,
-    pub label: String,
-    pub status: EntryStatus,
-    pub tags: Vec<String>,
+pub struct ImageBuffer {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<Rgba>,
 }
 
-impl ComponentEntry {
-    pub fn new(id: &str, label: &str) -> Result<Self, ComponentError> {
-        if id.trim().is_empty() {
-            return Err(ComponentError::InvalidConfig("id cannot be empty".into()));
+impl ImageBuffer {
+    pub fn filled(width: u32, height: u32, color: Rgba) -> Result<Self, PhotoError> {
+        if width == 0 || height == 0 {
+            return Err(PhotoError::InvalidDimensions(width, height));
         }
         Ok(Self {
-            id: id.into(),
-            label: label.into(),
-            status: EntryStatus::Ready,
-            tags: Vec::new(),
+            width,
+            height,
+            pixels: vec![color; (width as usize) * (height as usize)],
         })
     }
 
-    pub fn start(&mut self) {
-        self.status = EntryStatus::Running;
-    }
-
-    pub fn stop(&mut self) {
-        self.status = EntryStatus::Stopped;
-    }
-
-    pub fn add_tag(&mut self, tag: &str) {
-        if !tag.is_empty() {
-            self.tags.push(tag.into());
-        }
-    }
-}
-
-pub struct ComponentRegistry {
-    entries: Vec<ComponentEntry>,
-}
-
-impl ComponentRegistry {
-    pub fn new() -> Self {
-        Self {
-            entries: Vec::new(),
+    pub fn adjust_brightness(&mut self, delta: i16) {
+        for px in &mut self.pixels {
+            px.r = (i16::from(px.r) + delta).clamp(0, 255) as u8;
+            px.g = (i16::from(px.g) + delta).clamp(0, 255) as u8;
+            px.b = (i16::from(px.b) + delta).clamp(0, 255) as u8;
         }
     }
 
-    pub fn register(&mut self, entry: ComponentEntry) -> Result<(), ComponentError> {
-        if self.entries.iter().any(|e| e.id == entry.id) {
-            return Err(ComponentError::AlreadyExists(entry.id));
+    pub fn to_grayscale(&mut self) {
+        for px in &mut self.pixels {
+            let luma =
+                ((u16::from(px.r) * 30 + u16::from(px.g) * 59 + u16::from(px.b) * 11) / 100) as u8;
+            px.r = luma;
+            px.g = luma;
+            px.b = luma;
         }
-        self.entries.push(entry);
-        Ok(())
     }
 
-    pub fn get(&self, id: &str) -> Result<&ComponentEntry, ComponentError> {
-        self.entries
-            .iter()
-            .find(|e| e.id == id)
-            .ok_or_else(|| ComponentError::NotFound(id.into()))
-    }
-
-    pub fn running_count(&self) -> usize {
-        self.entries
-            .iter()
-            .filter(|e| e.status == EntryStatus::Running)
-            .count()
-    }
-}
-
-impl Default for ComponentRegistry {
-    fn default() -> Self {
-        Self::new()
+    pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> Result<Self, PhotoError> {
+        if w == 0 || h == 0 || x + w > self.width || y + h > self.height {
+            return Err(PhotoError::CropOutOfBounds);
+        }
+        let mut out = Vec::with_capacity((w as usize) * (h as usize));
+        for row in y..(y + h) {
+            let start = (row * self.width + x) as usize;
+            let end = start + (w as usize);
+            out.extend_from_slice(&self.pixels[start..end]);
+        }
+        Ok(Self {
+            width: w,
+            height: h,
+            pixels: out,
+        })
     }
 }
 
@@ -101,133 +80,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_register_and_get_aaa() {
+    fn test_photo_brightness_grayscale_and_crop_aaa() {
         // Arrange
-        let mut reg = ComponentRegistry::new();
-        let entry = ComponentEntry::new("item-1", "Primary Item").unwrap();
+        let mut img = ImageBuffer::filled(
+            4,
+            4,
+            Rgba {
+                r: 100,
+                g: 150,
+                b: 200,
+                a: 255,
+            },
+        )
+        .unwrap();
 
         // Act
-        reg.register(entry).unwrap();
+        img.adjust_brightness(20);
+        img.to_grayscale();
+        let cropped = img.crop(1, 1, 2, 2).unwrap();
 
         // Assert
-        assert_eq!(reg.get("item-1").unwrap().label, "Primary Item");
+        assert_eq!(cropped.pixels.len(), 4);
+        assert_eq!(cropped.pixels[0].r, cropped.pixels[0].g);
     }
 
     #[test]
-    fn test_status_lifecycle_aaa() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        let mut entry = ComponentEntry::new("svc-1", "Service").unwrap();
-        entry.start();
-        reg.register(entry).unwrap();
-
-        // Act
-        let running = reg.running_count();
-
-        // Assert
-        assert_eq!(running, 1);
-    }
-
-    #[test]
-    fn test_duplicate_entry_aaa() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        reg.register(ComponentEntry::new("dup", "First").unwrap())
-            .unwrap();
-
-        // Act
-        let res = reg.register(ComponentEntry::new("dup", "Second").unwrap());
-
-        // Assert
-        assert!(matches!(res, Err(ComponentError::AlreadyExists(_))));
-    }
-
-    #[test]
-    fn test_invalid_empty_id_aaa() {
-        // Arrange / Act
-        let res = ComponentEntry::new("", "Invalid");
+    fn test_invalid_dimensions_and_crop_fail_fast_aaa() {
+        // Arrange & Act
+        let bad = ImageBuffer::filled(
+            0,
+            4,
+            Rgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 255,
+            },
+        );
+        let ok = ImageBuffer::filled(
+            2,
+            2,
+            Rgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 255,
+            },
+        )
+        .unwrap();
 
         // Assert
-        assert!(matches!(res, Err(ComponentError::InvalidConfig(_))));
-    }
-
-    #[test]
-    fn test_stop_entry() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        entry.start();
-        // Act
-        entry.stop();
-        // Assert
-        assert_eq!(entry.status, EntryStatus::Stopped);
-    }
-
-    #[test]
-    fn test_add_tag() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        // Act
-        entry.add_tag("tag1");
-        // Assert
-        assert_eq!(entry.tags.len(), 1);
-    }
-
-    #[test]
-    fn test_add_empty_tag_ignored() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        // Act
-        entry.add_tag("");
-        // Assert
-        assert!(entry.tags.is_empty());
-    }
-
-    #[test]
-    fn test_entry_status_lifecycle() {
-        // Arrange
-        let mut entry = ComponentEntry::new("entry", "Test").unwrap();
-        // Assert initial
-        assert_eq!(entry.status, EntryStatus::Ready);
-        // Act start
-        entry.start();
-        // Assert
-        assert_eq!(entry.status, EntryStatus::Running);
-        // Act stop
-        entry.stop();
-        // Assert
-        assert_eq!(entry.status, EntryStatus::Stopped);
-    }
-
-    #[test]
-    fn test_running_count_empty() {
-        // Arrange
-        let reg = ComponentRegistry::new();
-        // Act / Assert
-        assert_eq!(reg.running_count(), 0);
-    }
-
-    #[test]
-    fn test_multiple_entries() {
-        // Arrange
-        let mut reg = ComponentRegistry::new();
-        let e1 = ComponentEntry::new("entry-1", "Entry One").unwrap();
-        let e2 = ComponentEntry::new("entry-2", "Entry Two").unwrap();
-        let e3 = ComponentEntry::new("entry-3", "Entry Three").unwrap();
-        // Act
-        reg.register(e1).unwrap();
-        reg.register(e2).unwrap();
-        reg.register(e3).unwrap();
-        // Assert
-        assert!(reg.get("entry-1").is_ok());
-        assert!(reg.get("entry-2").is_ok());
-        assert!(reg.get("entry-3").is_ok());
-    }
-
-    #[test]
-    fn test_entry_status_values() {
-        // Arrange / Assert
-        assert_eq!(EntryStatus::Ready, EntryStatus::Ready);
-        assert_eq!(EntryStatus::Running, EntryStatus::Running);
-        assert_eq!(EntryStatus::Stopped, EntryStatus::Stopped);
+        assert!(matches!(bad, Err(PhotoError::InvalidDimensions(0, 4))));
+        assert!(matches!(
+            ok.crop(1, 1, 5, 5),
+            Err(PhotoError::CropOutOfBounds)
+        ));
     }
 }
