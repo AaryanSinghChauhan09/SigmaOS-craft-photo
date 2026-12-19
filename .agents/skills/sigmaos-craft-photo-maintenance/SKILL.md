@@ -1,6 +1,6 @@
 ---
 name: sigmaos-craft-photo-maintenance
-description: Maintain SigmaOS-craft-photo (system): Craft raster photo retouching studio for SigmaOS
+description: "Maintain SigmaOS-craft-photo (system): Craft raster photo retouching studio for SigmaOS"
 ---
 
 # SigmaOS-craft-photo Maintenance & Parity Skill
