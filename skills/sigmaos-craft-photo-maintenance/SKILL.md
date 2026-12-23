@@ -20,7 +20,7 @@ Use this skill whenever modifying `SigmaOS-craft-photo` code, tests, manifests, 
 | **Language** | rust |
 | **License** | GPL-3.0-or-later |
 | **Tier** | Tier 2 |
-| **Provides** | "sigmaphoto" |
+| **Provides** | None declared |
 | **Depends on** | None declared |
 
 ## 2. Current Status
