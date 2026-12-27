@@ -1,7 +1,7 @@
 # SigmaOS-craft-photo
 
 - **Description:** Craft raster photo retouching studio for SigmaOS
-- **Language:** Rust · **Maturity:** Consolidated
+- **Language:** rust · **Maturity:** Consolidated
 - **Implementation:** Rust crate — 2 source file(s), ~226 non-empty LOC
 - **Tests:** inline/unit tests detected
 
